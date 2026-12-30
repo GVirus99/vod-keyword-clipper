@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VOD Keyword Clipper</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg aria-hidden="true" viewBox="0 0 36 36" width="36" height="36">
+        <rect width="36" height="36" rx="9" fill="currentColor"/>
+        <path d="M7 16v4m5-9v14m6-19v24m6-19v14m5-9v4" stroke="#13201e" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+      VOD Keyword Clipper
+    </div>
+    <ol aria-label="Workflow">
+      <li id="step-scan" aria-current="step">Scan</li>
+      <li id="step-review">Review</li>
+      <li id="step-export">Export</li>
+    </ol>
+  </header>
+
+  <main>
+    <noscript>Enable JavaScript in this browser to start a scan.</noscript>
+    <div id="notice" class="notice" role="alert" hidden>
+      <span id="message"></span>
+      <button id="retry" hidden>Reconnect</button>
+      <button id="dismiss" aria-label="Dismiss error" type="button">Dismiss</button>
+    </div>
+
+    <section id="setup" class="narrow" hidden>
+      <h1 tabindex="-1">Find spoken words</h1>
+      <p>Turn a stream into a montage. Review the matches before you export.</p>
+      <form id="scan">
+        <div class="panel">
+          <label for="source">Twitch link or local file</label>
+          <div class="field">
+            <input id="source" placeholder="https://www.twitch.tv/videos/…" required spellcheck="false" aria-describedby="source-note">
+            <button type="button" data-kind="file">Browse</button>
+          </div>
+          <small id="source-note">Paste a VOD link or a channel URL for its latest replay. You can also open a video or review.json.</small>
+          <label for="keywords">Keywords or phrases</label>
+          <input id="keywords" placeholder="Liberty, Bell" spellcheck="false" aria-describedby="keywords-note">
+          <small id="keywords-note">Separate up to 12 terms with commas. Leave blank when opening review.json.</small>
+          <label for="output">Output folder</label>
+          <div class="field">
+            <input id="output" spellcheck="false" placeholder="Folder for your video and transcript">
+            <button type="button" data-kind="folder">Browse</button>
+          </div>
+          <details>
+            <summary>Clip and transcription settings</summary>
+            <div class="three">
+              <label>Before (s)<input id="before" type="number" min="0" max="60" step="any" value="0.25" required></label>
+              <label>After (s)<input id="after" type="number" min="0" max="60" step="any" value="0.3" required></label>
+              <label>Merge gap (s)<input id="gap" type="number" min="0" max="60" step="any" value="0.35" required></label>
+            </div>
+            <small>Include time before and after each match. Merge clips when the gap between them is this short or shorter.</small>
+            <div class="two">
+              <label>Resolution<select id="scan-height"><option value="720">720p</option><option value="1080">1080p</option></select></label>
+              <label>Frame rate<select id="scan-fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
+            </div>
+            <small>Resolution also sets the preferred Twitch download quality. You can change the export settings after scanning.</small>
+            <div class="three">
+              <label>Whisper model
+                <select id="model">
+                  <option value="tiny">Tiny</option><option value="base" selected>Base</option>
+                  <option value="small">Small</option><option value="medium">Medium</option>
+                  <option value="large-v3">Large v3</option>
+                  <optgroup label="English only">
+                    <option value="tiny.en">Tiny.en</option><option value="base.en">Base.en</option><option value="small.en">Small.en</option>
+                  </optgroup>
+                </select>
+              </label>
+              <label>Language<input id="language" placeholder="Auto" spellcheck="false"></label>
+              <label>Processor
+                <select id="device"><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option></select>
+              </label>
+            </div>
+            <small>Larger models need more time and memory. Enter a language code like en or es, or leave it on auto.</small>
+            <label>Whisper prompt (optional)<input id="prompt" placeholder="Names or terms that may be hard to recognize" spellcheck="false"></label>
+          </details>
+        </div>
+        <div class="scan-actions">
+          <button type="button" id="back" hidden>Back to clips</button>
+          <button type="submit" class="primary" id="start">Scan video</button>
+        </div>
+        <p class="footnote">Transcription runs on your computer. The first scan downloads the selected speech model.</p>
+      </form>
+    </section>
+
+    <section id="job" class="narrow" role="status">
+      <div class="activity"><span class="spinner"></span><h1 id="job-title" tabindex="-1">Connecting</h1></div>
+      <p id="status">Waiting for the local app…</p>
+      <details id="logs" hidden><summary>Activity log</summary><pre id="log-text"></pre></details>
+    </section>
+
+    <section id="review" hidden>
+      <div class="bar">
+        <h1 tabindex="-1">Review clips</h1>
+        <button id="new-scan">New scan</button>
+      </div>
+      <p>Check who’s speaking and adjust the cuts. Times are measured in seconds from the start of the source.</p>
+      <div class="workspace">
+        <aside>
+          <div class="monitor">
+            <div id="placeholder">
+              <button id="play-source">Play source</button>
+              <p>Or select Preview on a clip.</p>
+            </div>
+            <video id="player" controls preload="none" playsinline aria-label="Source video preview" hidden></video>
+          </div>
+          <div class="bar playhead">
+            <span id="time"></span>
+            <button id="add">+ Add clip</button>
+          </div>
+          <div class="panel export">
+            <h2>Export settings</h2>
+            <div class="two">
+              <label>Resolution<select id="height"><option value="720">720p</option><option value="1080">1080p</option></select></label>
+              <label>Frame rate<select id="fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
+            </div>
+            <label class="check"><input type="checkbox" id="counter" checked> Show simple word counters</label>
+            <details id="font-choice">
+              <summary>Counter font</summary>
+              <label>Font file path (optional)<input id="font" placeholder="Path to a TTF or OTF file" spellcheck="false"></label>
+              <small>Leave blank to use Arial or an available fallback.</small>
+            </details>
+            <div id="tallies"></div>
+            <button id="render" class="primary">Export MP4</button>
+            <small id="invalid" role="status" hidden></small>
+          </div>
+          <button class="open" type="button">Open project folder</button>
+        </aside>
+        <div>
+          <div class="bar list-title">
+            <h2 id="summary"></h2>
+            <div class="buttons"><button id="all">Keep all</button><button id="none">Clear</button></div>
+          </div>
+          <small>Uncheck a word to exclude it from the count. Trim or uncheck the clip to remove its audio and video.</small>
+          <div id="clips"></div>
+          <nav id="pages" aria-label="Clip pages" hidden>
+            <button id="prev">Previous</button><span id="page"></span><button id="next">Next</button>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <section id="done" class="narrow" hidden>
+      <h1 tabindex="-1">Your montage is ready</h1>
+      <p id="result"></p>
+      <div class="panel">
+        <h2>Saved video</h2>
+        <p id="path"></p>
+        <button class="primary open">Open output folder</button>
+      </div>
+      <div class="bar finish"><button id="edit">Back to clips</button><button id="again">New scan</button></div>
+    </section>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="custom">
+      <h2 id="dialog-title">Add a clip</h2>
+      <p id="dialog-detail"></p>
+      <fieldset id="limits">
+        <div class="two">
+          <label>Start (s)<input id="custom-start" type="number" min="0" step="any" required></label>
+          <label>End (s)<input id="custom-end" type="number" min="0" step="any" required></label>
+        </div>
+        <label>Position
+          <select id="position">
+            <option value="first">Beginning</option><option value="time">In time order</option><option value="last">End</option>
+          </select>
+        </label>
+      </fieldset>
+      <label>Count a word<select id="manual-word"></select></label>
+      <label id="manual-time-row" hidden>Word starts at (s)<input id="manual-time" type="number" step="any" min="0"></label>
+      <p id="custom-error" role="alert" hidden></p>
+      <div class="bar finish"><button type="button" id="cancel">Cancel</button><button class="primary" id="save">Add clip</button></div>
+    </form>
+  </dialog>
+
+  <template id="clip">
+    <article>
+      <div class="bar">
+        <label class="check"><input type="checkbox" class="keep"><span class="name"></span></label>
+        <button class="preview">Preview</button>
+      </div>
+      <p class="excerpt"></p>
+      <div class="two">
+        <label>Start (s)<input class="in" type="number" min="0" step="any"></label>
+        <label>End (s)<input class="out" type="number" min="0" step="any"></label>
+      </div>
+      <div class="hits"><button class="add-word">+ Add word</button></div>
+      <small class="issue" hidden></small>
+    </article>
+  </template>
+</body>
+</html>
